@@ -1,0 +1,4 @@
+interface:
+  display_name: "WPF Desktop App Builder"
+  short_description: "Build, test, and publish polished .NET WPF desktop apps"
+  default_prompt: "Use $wpf-desktop-app-builder to build, validate, and publish a polished WPF desktop application."
