@@ -69,10 +69,24 @@ if ([string]::IsNullOrWhiteSpace($OutputRoot)) {
 }
 $outputRootPath = Get-AbsolutePath -Path $OutputRoot -BasePath (Get-Location).Path
 
+$explicitVersionTag = -not [string]::IsNullOrWhiteSpace($VersionTag)
 if ([string]::IsNullOrWhiteSpace($VersionTag)) {
     [xml]$projectXml = Get-Content -LiteralPath $projectPath -Raw
-    $declaredVersion = @($projectXml.Project.PropertyGroup.Version) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -First 1
-    $VersionTag = if ($null -eq $declaredVersion) { "1.0.0" } else { [string]$declaredVersion }
+    $versionNode = if ($null -eq $projectXml.Project) { $null } else { $projectXml.Project.SelectSingleNode("PropertyGroup/Version") }
+    $declaredVersion = if ($null -eq $versionNode) { $null } else { $versionNode.InnerText.Trim() }
+
+    if ([string]::IsNullOrWhiteSpace($declaredVersion) -or $declaredVersion.Contains('$(')) {
+        $resolvedVersion = & dotnet msbuild $projectPath -getProperty:Version -nologo 2>$null |
+            Where-Object { -not [string]::IsNullOrWhiteSpace($_) } |
+            Select-Object -Last 1
+        $declaredVersion = if ($null -eq $resolvedVersion) { $null } else { ([string]$resolvedVersion).Trim() }
+    }
+
+    $VersionTag = if ([string]::IsNullOrWhiteSpace($declaredVersion)) { "1.0.0" } else { $declaredVersion }
+}
+
+if ($Runtime -notmatch "^[A-Za-z0-9][A-Za-z0-9._-]*$") {
+    throw "Runtime contains unsupported path characters: $Runtime"
 }
 
 $safeTag = $VersionTag.Trim()
@@ -82,6 +96,16 @@ if ($safeTag -notmatch "^[A-Za-z0-9][A-Za-z0-9._-]*$") {
 if (-not $safeTag.StartsWith("v", [StringComparison]::OrdinalIgnoreCase)) {
     $safeTag = "v$safeTag"
 }
+
+# The tag must be expressible as an assembly version, otherwise the published
+# binaries would be stamped with a version that does not match the release directory.
+$tagVersion = $safeTag -replace "^[vV]", ""
+if ($tagVersion -notmatch "^\d+(\.\d+){0,3}(-[0-9A-Za-z][0-9A-Za-z.-]*)?$") {
+    throw "VersionTag must start with a numeric version (for example 1.2.3 or 1.2.3-beta) so that it can be stamped into the published binaries: $VersionTag"
+}
+$numericVersion = @($tagVersion -split "[-+]")[0]
+$numericParts = $numericVersion.Split(".")
+$fileVersion = ((@($numericParts) + @("0", "0", "0"))[0..3]) -join "."
 
 $releaseDirectory = [IO.Path]::GetFullPath((Join-Path $outputRootPath $safeTag))
 $rootPrefix = $outputRootPath.TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
@@ -101,7 +125,14 @@ $standaloneDirectory = Join-Path $releaseDirectory $Runtime
 [IO.Directory]::CreateDirectory($frameworkDirectory) | Out-Null
 [IO.Directory]::CreateDirectory($standaloneDirectory) | Out-Null
 
-$baseArguments = @("publish", $projectPath, "-c", $Configuration, "-r", $Runtime)
+$baseArguments = @(
+    "publish", $projectPath, "-c", $Configuration, "-r", $Runtime,
+    "-p:Version=$numericVersion",
+    "-p:InformationalVersion=$safeTag"
+)
+if ($explicitVersionTag) {
+    $baseArguments += "-p:FileVersion=$fileVersion"
+}
 if (-not [string]::IsNullOrWhiteSpace($NuGetConfig)) {
     $nugetPath = (Resolve-Path -LiteralPath $NuGetConfig).Path
     $baseArguments += @("--configfile", $nugetPath)
@@ -141,6 +172,15 @@ if ($standaloneExecutables.Count -ne 1) {
 $looseStandaloneLibraries = @(Get-ChildItem -LiteralPath $standaloneDirectory -Filter *.dll -File)
 if ($looseStandaloneLibraries.Count -gt 0) {
     throw "Standalone output contains loose DLL files and is not a clean single-file release."
+}
+
+foreach ($publishedExecutable in @($frameworkExecutables[0], $standaloneExecutables[0])) {
+    $reportedFileVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo($publishedExecutable.FullName).FileVersion
+    $matchesRelease = ($reportedFileVersion -eq $fileVersion) -or
+        (-not $explicitVersionTag -and $reportedFileVersion.StartsWith("$numericVersion.", [StringComparison]::Ordinal))
+    if (-not $matchesRelease) {
+        throw "Published executable reports FileVersion '$reportedFileVersion' but release '$safeTag' expects '$fileVersion': $($publishedExecutable.FullName)"
+    }
 }
 
 $startupTitles = @{}

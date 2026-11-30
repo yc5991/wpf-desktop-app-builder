@@ -1,0 +1,31 @@
+# Build output
+bin/
+obj/
+release/
+out/
+*.user
+*.suo
+.vs/
+.vscode/
+
+# .NET
+*.dll
+*.exe
+*.pdb
+*.nupkg
+project.lock.json
+artifacts/
+TestResults/
+
+# Publish output
+/versions/
+/publish/
+/published/
+
+# Archives
+*.zip
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini

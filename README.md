@@ -42,6 +42,8 @@ This skill is intended to be the default route for WPF work. It is not a WinUI, 
 - `references/` — design and release-quality guidance
 - `assets/` — reusable neutral WPF styles
 - `scripts/` — deterministic publishing helper
+- `tests/` — parameter guard tests for the publishing helper (`pwsh -File tests/publish.tests.ps1`)
+- `.github/workflows/ci.yml` — parse, analyzer, and publish smoke test
 
 ## Install for Codex
 
@@ -49,7 +51,7 @@ After placing this repository on GitHub, install it with the Codex skill install
 
 ```powershell
 python $env:USERPROFILE\.codex\skills\.system\skill-installer\scripts\install-skill-from-github.py `
-  --repo YOUR-GITHUB-NAME/wpf-desktop-app-builder `
+  --repo yc5991/wpf-desktop-app-builder `
   --path . `
   --name wpf-desktop-app-builder
 ```
@@ -61,6 +63,40 @@ $wpf-desktop-app-builder
 ```
 
 The skill can also be selected automatically when the request clearly involves building or modifying a WPF desktop application.
+
+## Publishing helper
+
+`scripts/publish.ps1` produces both release variants in one run:
+
+```powershell
+.\scripts\publish.ps1 `
+  -Project C:\work\MyApp\MyApp.csproj `
+  -OutputRoot C:\work\MyApp\release `
+  -VersionTag 1.2.0 `
+  -VerifyStartup
+```
+
+| Parameter | Default | Notes |
+|---|---|---|
+| `-Project` | required | absolute or relative path to a `.csproj` |
+| `-OutputRoot` | `<project parent>\release` | receives a `v<version>` subdirectory |
+| `-VersionTag` | csproj `Version`, else `1.0.0` | MSBuild expressions and `Directory.Build.props` are resolved; a numeric tag (`1.2.3`, `1.2.3-beta`) is stamped into the binaries, and an explicit `FileVersion` in the csproj is overridden only when this parameter is passed |
+| `-Runtime` | `win-x64` | RID of the self-contained variant |
+| `-Configuration` | `Release` | passed to `dotnet publish` |
+| `-NuGetConfig` | none | explicit `nuget.config` for restricted feeds |
+| `-Overwrite` | off | deletes the existing version directory |
+| `-VerifyStartup` | off | launches both EXEs and checks the main window title |
+
+Expect exactly two artifacts: `framework-dependent\` (EXE + DLL + JSON, needs the .NET 8 Desktop Runtime) and `win-x64\` (one self-contained EXE). PDB files are stripped and the SHA-256 of both EXEs is reported.
+
+If Windows blocks the script with an execution-policy error after downloading the repository as a ZIP, clear the zone marker and run it for the current process only:
+
+```powershell
+Get-ChildItem -Recurse scripts\*.ps1 | Unblock-File
+pwsh -ExecutionPolicy Bypass -File .\scripts\publish.ps1 -Project <project.csproj> -VersionTag 1.2.0
+```
+
+Do not lower the machine-wide policy to run this script.
 
 ## Design direction
 
