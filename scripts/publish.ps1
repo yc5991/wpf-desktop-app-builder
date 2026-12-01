@@ -37,7 +37,10 @@ function Invoke-DotNet {
 function Test-PublishedApp {
     param([string]$Executable, [int]$WaitSeconds)
 
-    $process = Start-Process -FilePath $Executable -WorkingDirectory (Split-Path -Parent $Executable) -PassThru
+    $startInfo = [Diagnostics.ProcessStartInfo]::new($Executable)
+    $startInfo.WorkingDirectory = Split-Path -Parent $Executable
+    $startInfo.UseShellExecute = $false
+    $process = [Diagnostics.Process]::Start($startInfo)
     try {
         Start-Sleep -Seconds $WaitSeconds
         $process.Refresh()

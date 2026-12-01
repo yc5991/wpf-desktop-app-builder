@@ -66,6 +66,19 @@ The skill can also be selected automatically when the request clearly involves b
 
 ## Publishing helper
 
+For a project-scoped installation, clone this repository into the corresponding skill folder. Keep `SKILL.md`, `references/`, `assets/`, and `scripts/` together.
+
+- Claude Code uses `.claude/skills/wpf-desktop-app-builder/`. [Claude Code skills](https://code.claude.com/docs/en/skills)
+- Antigravity uses `.agents/skills/wpf-desktop-app-builder/`. [Antigravity skills](https://antigravity.google/docs/skills)
+
+Try the checked-in sample on Windows with the .NET 8 SDK installed.
+
+```powershell
+./scripts/publish.ps1 -Project samples/PublishDemo/PublishDemo.csproj -OutputRoot ./release -VersionTag 0.1.0 -VerifyStartup
+```
+
+The Windows CI job builds this same sample and starts both published programs.
+
 `scripts/publish.ps1` produces both release variants in one run:
 
 ```powershell
