@@ -138,7 +138,7 @@
                                 </ControlTemplate>
                             </ToggleButton.Template>
                         </ToggleButton>
-                        <Popup x:Name="Popup" AllowsTransparency="True" Placement="Bottom"
+                        <Popup x:Name="PART_Popup" AllowsTransparency="True" Placement="Bottom"
                                PlacementTarget="{Binding ElementName=DropDownToggle}"
                                IsOpen="{TemplateBinding IsDropDownOpen}" PopupAnimation="Fade" StaysOpen="False">
                             <Border Width="{Binding ActualWidth, ElementName=DropDownToggle}" Background="#FAFAFA"

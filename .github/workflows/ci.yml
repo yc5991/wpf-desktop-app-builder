@@ -1,0 +1,88 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint-and-test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: PowerShell parse check
+        shell: pwsh
+        run: |
+          $errors = $null
+          $tokens = $null
+          Get-ChildItem -Recurse -Filter *.ps1 | ForEach-Object {
+            [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$tokens, [ref]$errors)
+            if ($errors.Count -gt 0) {
+              $errors | ForEach-Object { Write-Error "$($_.Extent.File):$($_.Extent.StartLineNumber) $($_.Message)" }
+              exit 1
+            }
+          }
+          Write-Host "All PowerShell files parsed."
+
+      - name: PSScriptAnalyzer (errors only)
+        shell: pwsh
+        run: |
+          Install-Module PSScriptAnalyzer -Scope CurrentUser -Force -AllowClobber
+          $findings = Invoke-ScriptAnalyzer -Path . -Recurse -Severity Error
+          if ($findings) {
+            $findings | Format-Table -AutoSize | Out-String | Write-Host
+            exit 1
+          }
+          Write-Host "No analyzer errors."
+
+      - name: YAML and XAML well-formedness
+        shell: pwsh
+        run: |
+          [xml](Get-Content -LiteralPath assets/NeutralWpfStyles.xaml -Raw) | Out-Null
+          Write-Host "NeutralWpfStyles.xaml is well-formed XML."
+
+      - name: Parameter guard tests
+        shell: pwsh
+        run: ./tests/publish.tests.ps1
+
+  publish-smoke:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Build and publish the WPF sample
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $demo = "samples/PublishDemo/PublishDemo.csproj"
+          $out = Join-Path $env:RUNNER_TEMP "release"
+          ./scripts/publish.ps1 -Project $demo -OutputRoot $out -VersionTag "0.0.1"
+
+          $release = Join-Path $out "v0.0.1"
+          $fd = Join-Path $release "framework-dependent"
+          $sc = Join-Path $release "win-x64"
+
+          if (-not (Test-Path (Join-Path $fd "PublishDemo.exe"))) { throw "framework-dependent EXE missing" }
+          if (-not (Test-Path (Join-Path $fd "PublishDemo.dll"))) { throw "framework-dependent DLL missing" }
+          if (-not (Test-Path (Join-Path $sc "PublishDemo.exe"))) { throw "self-contained EXE missing" }
+          if ((Get-ChildItem -LiteralPath $sc -Filter *.dll).Count -gt 0) { throw "self-contained output has loose DLLs" }
+          if ((Get-ChildItem -LiteralPath $release -Recurse -Filter *.pdb).Count -gt 0) { throw "PDB files were shipped" }
+          foreach ($edition in @($fd, $sc)) {
+            $exe = Join-Path $edition "PublishDemo.exe"
+            $app = Start-Process -FilePath $exe -ArgumentList '--verify-window' -PassThru
+            if (-not $app.WaitForExit(30000)) {
+              $app.Kill()
+              throw "Timed out loading the WPF window in $edition"
+            }
+            if ($app.ExitCode -ne 0) { throw "WPF startup in $edition returned $($app.ExitCode)" }
+          }
+          Write-Host "Publish smoke test passed."
