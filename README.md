@@ -1,5 +1,7 @@
 # WPF Desktop App Builder
 
+[![CI](https://github.com/yc5991/wpf-desktop-app-builder/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/yc5991/wpf-desktop-app-builder/actions/workflows/ci.yml)
+
 An agent skill for building, redesigning, testing, packaging, and publishing production-ready Windows desktop applications with C#/.NET and WPF.
 
 ## What it helps with
